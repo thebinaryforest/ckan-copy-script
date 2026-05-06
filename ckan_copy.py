@@ -20,10 +20,13 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from ckanapi import RemoteCKAN
 from rich.console import Console
 
 console = Console()
 err_console = Console(stderr=True, style="bold red")
+
+USER_AGENT = "ckan-copy-script/0.1"
 
 
 # ---------------------------------------------------------------------------
@@ -67,6 +70,23 @@ def load_config(path: Path) -> Config:
 
 
 # ---------------------------------------------------------------------------
+# Source operations
+# ---------------------------------------------------------------------------
+
+
+def list_source_datasets(source: RemoteCKAN) -> list[dict]:
+    """Return a list of {'name': ..., 'title': ...} dicts for all source datasets.
+
+    Assumes the source has fewer than ~1000 datasets (rows cap).
+    """
+    result = source.action.package_search(rows=1000)
+    return [
+        {"name": pkg["name"], "title": pkg.get("title") or pkg["name"]}
+        for pkg in result["results"]
+    ]
+
+
+# ---------------------------------------------------------------------------
 # CLI entrypoint
 # ---------------------------------------------------------------------------
 
@@ -89,10 +109,15 @@ def main(argv: list[str] | None = None) -> int:
         err_console.print(f"Config error: {e}")
         return 1
 
-    console.print(
-        f"[green]Config loaded.[/green] Source: {config.source_url}, "
-        f"Target: {config.target_url}"
-    )
+    console.print("[green]Config loaded.[/green]")
+
+    with RemoteCKAN(config.source_url, user_agent=USER_AGENT) as source:
+        console.print(f"Fetching dataset list from {config.source_url} ...")
+        datasets = list_source_datasets(source)
+
+    console.print(f"Found [bold]{len(datasets)}[/bold] datasets:")
+    for d in datasets:
+        console.print(f"  - {d['title']} ({d['name']})")
     return 0
 
 
