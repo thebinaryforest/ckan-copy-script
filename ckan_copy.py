@@ -122,6 +122,22 @@ def ensure_organization(source: RemoteCKAN, target: RemoteCKAN, name: str) -> No
     console.print(f"  [green]created[/green] organization '{name}'")
 
 
+def ensure_group(source: RemoteCKAN, target: RemoteCKAN, name: str) -> None:
+    """Create the group on target if missing, copying metadata from source."""
+    try:
+        target.action.group_show(id=name)
+        return
+    except NotFound:
+        pass
+
+    console.print(f"Group [bold]{name}[/bold] not on target; creating ...")
+    src_group = source.action.group_show(id=name)
+    payload = strip_org_or_group(src_group)
+    payload.pop("packages", None)
+    target.action.group_create(**payload)
+    console.print(f"  [green]created[/green] group '{name}'")
+
+
 # ---------------------------------------------------------------------------
 # Field stripping
 # ---------------------------------------------------------------------------
@@ -293,6 +309,9 @@ def main(argv: list[str] | None = None) -> int:
                 org_slug = org_obj["name"]
                 ensure_organization(source, target, org_slug)
                 source_pkg["owner_org"] = org_slug
+
+            for g in source_pkg.get("groups", []):
+                ensure_group(source, target, g["name"])
 
             console.print(
                 f"Mode: [bold]{mode}[/bold] (placeholder; actual copy in next tasks)"
