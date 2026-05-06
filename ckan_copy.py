@@ -47,6 +47,7 @@ class Config:
     source_url: str
     target_url: str
     target_api_token: str
+    source_verify_tls: bool = True
     target_verify_tls: bool = True
 
 
@@ -71,12 +72,14 @@ def load_config(path: Path) -> Config:
     if not target_token or target_token == "REPLACE_WITH_TARGET_API_TOKEN":
         raise ValueError("target.api_token is not set in the config file.")
 
+    source_verify_tls = data["source"].get("verify_tls", True)
     target_verify_tls = data["target"].get("verify_tls", True)
 
     return Config(
         source_url=source_url.rstrip("/"),
         target_url=target_url.rstrip("/"),
         target_api_token=target_token,
+        source_verify_tls=bool(source_verify_tls),
         target_verify_tls=bool(target_verify_tls),
     )
 
@@ -250,9 +253,25 @@ def pick_dataset(datasets: list[dict]) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def disable_tls_verification(client: RemoteCKAN) -> None:
+    """Replace `client.session` with one that does not verify TLS certs.
+
+    Used for source/target CKAN instances behind self-signed certificates.
+    """
+    import requests
+    import urllib3
+
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    client.session = requests.Session()
+    client.session.verify = False
+
+
 def run_copy(config: Config) -> int:
     """Run one source-to-target copy. Returns exit code (0 on success / clean abort)."""
     with RemoteCKAN(config.source_url, user_agent=USER_AGENT) as source:
+        if not config.source_verify_tls:
+            disable_tls_verification(source)
+
         console.print(f"Fetching dataset list from {config.source_url} ...")
         datasets = list_source_datasets(source)
 
@@ -269,13 +288,7 @@ def run_copy(config: Config) -> int:
             config.target_url, apikey=config.target_api_token, user_agent=USER_AGENT
         ) as target:
             if not config.target_verify_tls:
-                # Self-signed cert workaround for local/dev CKAN targets.
-                import requests
-                import urllib3
-
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-                target.session = requests.Session()
-                target.session.verify = False
+                disable_tls_verification(target)
 
             mode = "create"
             if target_dataset_exists(target, selected_name):

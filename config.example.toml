@@ -3,6 +3,9 @@
 
 [source]
 url = "https://source.example.org"
+# Set to false if the source uses a self-signed certificate.
+# Defaults to true (verify TLS).
+# verify_tls = false
 
 [target]
 url = "https://staging.example.org"
