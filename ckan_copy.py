@@ -106,6 +106,22 @@ def target_dataset_exists(target: RemoteCKAN, name: str) -> bool:
         return False
 
 
+def ensure_organization(source: RemoteCKAN, target: RemoteCKAN, name: str) -> None:
+    """Create the organization on target if missing, copying metadata from source."""
+    try:
+        target.action.organization_show(id=name)
+        return
+    except NotFound:
+        pass
+
+    console.print(f"Organization [bold]{name}[/bold] not on target; creating ...")
+    src_org = source.action.organization_show(id=name)
+    payload = strip_org_or_group(src_org)
+    payload.pop("packages", None)
+    target.action.organization_create(**payload)
+    console.print(f"  [green]created[/green] organization '{name}'")
+
+
 # ---------------------------------------------------------------------------
 # Field stripping
 # ---------------------------------------------------------------------------
@@ -267,6 +283,16 @@ def main(argv: list[str] | None = None) -> int:
                     console.print("[yellow]Aborted by user.[/yellow]")
                     return 0
                 mode = "update"
+
+            # The package's `owner_org` field is the source CKAN's internal UUID,
+            # which is meaningless on the target. Use the slug from the nested
+            # `organization` object instead, and rewrite owner_org so that when
+            # we send the package later it references the target's org by slug.
+            org_obj = source_pkg.get("organization")
+            if org_obj:
+                org_slug = org_obj["name"]
+                ensure_organization(source, target, org_slug)
+                source_pkg["owner_org"] = org_slug
 
             console.print(
                 f"Mode: [bold]{mode}[/bold] (placeholder; actual copy in next tasks)"
