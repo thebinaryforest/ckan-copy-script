@@ -20,6 +20,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import questionary
 from ckanapi import RemoteCKAN
 from rich.console import Console
 
@@ -87,6 +88,26 @@ def list_source_datasets(source: RemoteCKAN) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# TUI
+# ---------------------------------------------------------------------------
+
+
+def pick_dataset(datasets: list[dict]) -> str | None:
+    """Show a select prompt and return the chosen dataset's name, or None on abort."""
+    if not datasets:
+        return None
+    choices = [
+        questionary.Choice(title=f"{d['title']} ({d['name']})", value=d["name"])
+        for d in datasets
+    ]
+    console.print("[dim]Use arrow keys to navigate, Enter to select, Ctrl-C to exit.[/dim]")
+    return questionary.select(
+        "Pick a dataset to copy:",
+        choices=choices,
+    ).ask()
+
+
+# ---------------------------------------------------------------------------
 # CLI entrypoint
 # ---------------------------------------------------------------------------
 
@@ -115,9 +136,13 @@ def main(argv: list[str] | None = None) -> int:
         console.print(f"Fetching dataset list from {config.source_url} ...")
         datasets = list_source_datasets(source)
 
-    console.print(f"Found [bold]{len(datasets)}[/bold] datasets:")
-    for d in datasets:
-        console.print(f"  - {d['title']} ({d['name']})")
+    console.print(f"Found [bold]{len(datasets)}[/bold] datasets.")
+    selected_name = pick_dataset(datasets)
+    if selected_name is None:
+        console.print("[yellow]Aborted.[/yellow]")
+        return 0
+
+    console.print(f"You picked: [bold]{selected_name}[/bold]")
     return 0
 
 
