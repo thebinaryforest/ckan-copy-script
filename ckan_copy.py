@@ -88,6 +88,87 @@ def list_source_datasets(source: RemoteCKAN) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# Field stripping
+# ---------------------------------------------------------------------------
+
+
+PACKAGE_STRIP_FIELDS = frozenset({
+    "id",
+    "revision_id",
+    "creator_user_id",
+    "metadata_created",
+    "metadata_modified",
+    "organization",
+    "relationships_as_subject",
+    "relationships_as_object",
+    "tracking_summary",
+    "num_resources",
+    "num_tags",
+    "isopen",
+    "license_url",
+    "license_title",
+    "state",
+})
+
+RESOURCE_STRIP_FIELDS = frozenset({
+    "id",
+    "package_id",
+    "revision_id",
+    "created",
+    "last_modified",
+    "metadata_modified",
+    "position",
+    "datastore_active",
+    "hash",
+    "mimetype_inner",
+    "cache_url",
+    "cache_last_updated",
+    "url_type",
+})
+
+ORG_GROUP_STRIP_FIELDS = frozenset({
+    "id",
+    "revision_id",
+    "created",
+    "users",
+    "package_count",
+    "num_followers",
+    "display_name",
+})
+
+
+def strip_resource(resource: dict) -> dict:
+    """Return a copy of `resource` without server-managed fields."""
+    return {k: v for k, v in resource.items() if k not in RESOURCE_STRIP_FIELDS}
+
+
+def normalize_tags(tags: list[dict]) -> list[dict]:
+    """Reduce tag dicts to just {'name': ...}, preserving vocabulary_id when set."""
+    out = []
+    for t in tags:
+        entry = {"name": t["name"]}
+        if t.get("vocabulary_id"):
+            entry["vocabulary_id"] = t["vocabulary_id"]
+        out.append(entry)
+    return out
+
+
+def build_package_payload(source_pkg: dict) -> dict:
+    """Build a payload suitable for package_create / package_update on the target."""
+    payload = {k: v for k, v in source_pkg.items() if k not in PACKAGE_STRIP_FIELDS}
+    payload["resources"] = [strip_resource(r) for r in source_pkg.get("resources", [])]
+    payload["tags"] = normalize_tags(source_pkg.get("tags", []))
+    # `groups` come back from package_show as full dicts; target only needs names.
+    payload["groups"] = [{"name": g["name"]} for g in source_pkg.get("groups", [])]
+    return payload
+
+
+def strip_org_or_group(entity: dict) -> dict:
+    """Strip server-managed fields from an organization or group dict."""
+    return {k: v for k, v in entity.items() if k not in ORG_GROUP_STRIP_FIELDS}
+
+
+# ---------------------------------------------------------------------------
 # TUI
 # ---------------------------------------------------------------------------
 
