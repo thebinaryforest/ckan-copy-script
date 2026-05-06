@@ -1,0 +1,9 @@
+# Copy this file to config.toml and fill in real values.
+# config.toml is gitignored - never commit secrets.
+
+[source]
+url = "https://source.example.org"
+
+[target]
+url = "https://staging.example.org"
+api_token = "REPLACE_WITH_TARGET_API_TOKEN"
