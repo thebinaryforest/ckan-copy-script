@@ -22,7 +22,13 @@ from pathlib import Path
 
 import questionary
 from ckanapi import RemoteCKAN
-from ckanapi.errors import NotFound
+from ckanapi.errors import (
+    CKANAPIError,
+    NotAuthorized,
+    NotFound,
+    SearchIndexError,
+    ValidationError,
+)
 from rich.console import Console
 
 console = Console()
@@ -244,26 +250,8 @@ def pick_dataset(datasets: list[dict]) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Copy a CKAN 2.11 dataset from a source instance to a target instance."
-    )
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=Path("config.toml"),
-        help="Path to the TOML config file (default: ./config.toml).",
-    )
-    args = parser.parse_args(argv)
-
-    try:
-        config = load_config(args.config)
-    except (FileNotFoundError, ValueError) as e:
-        err_console.print(f"Config error: {e}")
-        return 1
-
-    console.print("[green]Config loaded.[/green]")
-
+def run_copy(config: Config) -> int:
+    """Run one source-to-target copy. Returns exit code (0 on success / clean abort)."""
     with RemoteCKAN(config.source_url, user_agent=USER_AGENT) as source:
         console.print(f"Fetching dataset list from {config.source_url} ...")
         datasets = list_source_datasets(source)
@@ -326,6 +314,52 @@ def main(argv: list[str] | None = None) -> int:
                 f"[green]Done.[/green] Dataset {mode}d on target: {target_dataset_url}"
             )
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Copy a CKAN 2.11 dataset from a source instance to a target instance."
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("config.toml"),
+        help="Path to the TOML config file (default: ./config.toml).",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        config = load_config(args.config)
+    except (FileNotFoundError, ValueError) as e:
+        err_console.print(f"Config error: {e}")
+        return 1
+
+    console.print("[green]Config loaded.[/green]")
+
+    try:
+        return run_copy(config)
+    except NotAuthorized as e:
+        err_console.print(f"Not authorized: {e}")
+        err_console.print(
+            "Check that target.api_token is correct and has the required permissions."
+        )
+        return 2
+    except ValidationError as e:
+        err_console.print(f"CKAN validation error: {e.error_dict}")
+        return 3
+    except NotFound as e:
+        err_console.print(f"Resource not found on CKAN: {e}")
+        return 4
+    except (CKANAPIError, SearchIndexError) as e:
+        err_console.print(f"CKAN API error: {e}")
+        return 5
+    except KeyboardInterrupt:
+        err_console.print("Interrupted.")
+        return 130
+    except Exception as e:
+        # Network errors, SSL errors etc.
+        err_console.print(f"Unexpected error: {e}")
+        return 1
 
 
 if __name__ == "__main__":
