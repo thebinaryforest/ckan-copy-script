@@ -22,6 +22,7 @@ from pathlib import Path
 
 import questionary
 from ckanapi import RemoteCKAN
+from ckanapi.errors import NotFound
 from rich.console import Console
 
 console = Console()
@@ -40,6 +41,7 @@ class Config:
     source_url: str
     target_url: str
     target_api_token: str
+    target_verify_tls: bool = True
 
 
 def load_config(path: Path) -> Config:
@@ -63,10 +65,13 @@ def load_config(path: Path) -> Config:
     if not target_token or target_token == "REPLACE_WITH_TARGET_API_TOKEN":
         raise ValueError("target.api_token is not set in the config file.")
 
+    target_verify_tls = data["target"].get("verify_tls", True)
+
     return Config(
         source_url=source_url.rstrip("/"),
         target_url=target_url.rstrip("/"),
         target_api_token=target_token,
+        target_verify_tls=bool(target_verify_tls),
     )
 
 
@@ -85,6 +90,20 @@ def list_source_datasets(source: RemoteCKAN) -> list[dict]:
         {"name": pkg["name"], "title": pkg.get("title") or pkg["name"]}
         for pkg in result["results"]
     ]
+
+
+# ---------------------------------------------------------------------------
+# Target operations
+# ---------------------------------------------------------------------------
+
+
+def target_dataset_exists(target: RemoteCKAN, name: str) -> bool:
+    """Return True if a dataset with the given name already exists on target."""
+    try:
+        target.action.package_show(id=name)
+        return True
+    except NotFound:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -217,13 +236,41 @@ def main(argv: list[str] | None = None) -> int:
         console.print(f"Fetching dataset list from {config.source_url} ...")
         datasets = list_source_datasets(source)
 
-    console.print(f"Found [bold]{len(datasets)}[/bold] datasets.")
-    selected_name = pick_dataset(datasets)
-    if selected_name is None:
-        console.print("[yellow]Aborted.[/yellow]")
-        return 0
+        console.print(f"Found [bold]{len(datasets)}[/bold] datasets.")
+        selected_name = pick_dataset(datasets)
+        if selected_name is None:
+            console.print("[yellow]Aborted.[/yellow]")
+            return 0
 
-    console.print(f"You picked: [bold]{selected_name}[/bold]")
+        console.print(f"Fetching [bold]{selected_name}[/bold] from source ...")
+        source_pkg = source.action.package_show(id=selected_name)
+
+        with RemoteCKAN(
+            config.target_url, apikey=config.target_api_token, user_agent=USER_AGENT
+        ) as target:
+            if not config.target_verify_tls:
+                # Self-signed cert workaround for local/dev CKAN targets.
+                import requests
+                import urllib3
+
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                target.session = requests.Session()
+                target.session.verify = False
+
+            mode = "create"
+            if target_dataset_exists(target, selected_name):
+                overwrite = questionary.confirm(
+                    f"Dataset '{selected_name}' already exists on target. Overwrite?",
+                    default=False,
+                ).ask()
+                if not overwrite:
+                    console.print("[yellow]Aborted by user.[/yellow]")
+                    return 0
+                mode = "update"
+
+            console.print(
+                f"Mode: [bold]{mode}[/bold] (placeholder; actual copy in next tasks)"
+            )
     return 0
 
 
