@@ -313,8 +313,17 @@ def main(argv: list[str] | None = None) -> int:
             for g in source_pkg.get("groups", []):
                 ensure_group(source, target, g["name"])
 
+            payload = build_package_payload(source_pkg)
+            if mode == "create":
+                created = target.action.package_create(**payload)
+            else:
+                # `package_update` resolves by name when id is absent in 2.11,
+                # but if the target ever rejects that, look the id up explicitly.
+                created = target.action.package_update(**payload)
+
+            target_dataset_url = f"{config.target_url}/dataset/{created['name']}"
             console.print(
-                f"Mode: [bold]{mode}[/bold] (placeholder; actual copy in next tasks)"
+                f"[green]Done.[/green] Dataset {mode}d on target: {target_dataset_url}"
             )
     return 0
 
