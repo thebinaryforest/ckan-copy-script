@@ -66,3 +66,7 @@ source server.
 
 See [docs/design.md](docs/design.md) for the full design and
 [docs/plan.md](docs/plan.md) for the implementation plan.
+
+## License
+
+MIT - see [LICENSE](LICENSE).
